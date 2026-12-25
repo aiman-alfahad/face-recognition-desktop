@@ -1,0 +1,65 @@
+name: Desktop tests and Windows package
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt pyinstaller==6.15.0
+      - run: python -m unittest -v
+      - name: Verify GUI and detector without opening the camera
+        shell: python
+        run: |
+          import tkinter as tk
+          import tempfile
+          from pathlib import Path
+          from app import App, Gallery
+          with tempfile.TemporaryDirectory() as folder:
+              root = tk.Tk()
+              app = App(root, Gallery(Path(folder) / 'test.db'))
+              root.update()
+              app.close()
+      - name: Build portable executable
+        run: python -m PyInstaller --clean --noconfirm --onefile --windowed --collect-data cv2 --name FaceDesktop app.py
+      - name: Verify packaged startup
+        shell: pwsh
+        run: |
+          $app = Start-Process -FilePath ./dist/FaceDesktop.exe -PassThru
+          try {
+            if ($app.WaitForExit(18000)) { throw 'Application exited early' }
+            $app.Refresh()
+            if ($app.MainWindowHandle -eq 0) { throw 'No desktop window' }
+          } finally {
+            if (!$app.HasExited) { $app.CloseMainWindow() | Out-Null }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FaceDesktop-Windows
+          path: dist/FaceDesktop.exe
+          if-no-files-found: error
+  publish:
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: FaceDesktop-Windows
+      - name: Publish first tested build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REVISION: ${{ github.sha }}
+        run: |
+          if gh release view v1.0.0 >/dev/null 2>&1; then exit 0; fi
+          sha256sum FaceDesktop.exe > SHA256SUMS.txt
+          gh release create v1.0.0 FaceDesktop.exe SHA256SUMS.txt --target "$REVISION" --title "Face Desktop 1.0.0" --notes "Portable Windows x64 build. No bundled profiles. Run FaceDesktop.exe and choose Start camera."
