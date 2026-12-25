@@ -1,6 +1,7 @@
 """Local webcam enrollment and matching for consenting participants."""
 import os
 import sqlite3
+import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, ttk
@@ -68,6 +69,7 @@ class App:
         self.pending = []
         self.enrolling = None
         self.tick = 0
+        self.timer = None
         root.title('Face Recognition Desktop')
         root.protocol('WM_DELETE_WINDOW', self.close)
         panel = ttk.Frame(root, padding=16)
@@ -109,6 +111,9 @@ class App:
         self.refresh()
 
     def stop(self):
+        if self.timer is not None:
+            self.root.after_cancel(self.timer)
+            self.timer = None
         if self.camera is not None:
             self.camera.release()
             self.camera = None
@@ -164,7 +169,7 @@ class App:
         self.status.config(text=text)
         self.preview.image = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)))
         self.preview.config(image=self.preview.image)
-        self.root.after(70, self.refresh)
+        self.timer = self.root.after(70, self.refresh)
 
     def close(self):
         self.stop()
@@ -175,9 +180,15 @@ class App:
 def main():
     root = tk.Tk()
     try:
-        App(root, Gallery(data_path()))
+        app = App(root, Gallery(data_path()))
+        if sys.argv[1:] == ['--smoke-test']:
+            root.update()
+            app.close()
+            return
         root.mainloop()
     except (OSError, sqlite3.Error, RuntimeError, cv2.error) as error:
+        if sys.argv[1:] == ['--smoke-test']:
+            raise
         messagebox.showerror('Face Recognition Desktop', str(error))
         root.destroy()
 
