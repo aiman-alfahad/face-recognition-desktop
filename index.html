@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Face Recognition Desktop · Aiman Al-Fahad</title>
+<style>
+body{max-width:840px;width:92%;margin:5vh auto;background:#f3f8f6;color:#16372f;font:17px/1.5 system-ui}h1{font-size:clamp(32px,5vw,52px);letter-spacing:-.045em;line-height:1.1}a{color:#006452}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px}section{background:white;border:1px solid #d3e3dd;border-radius:14px;padding:20px}canvas{display:block;margin:14px auto;width:180px;max-width:100%;background:#edf2f0;border-radius:8px}input{max-width:100%}button,input::file-selector-button{font:inherit;border:none;border-radius:8px;padding:10px 14px;background:#006452;color:white;cursor:pointer}output{display:block;margin:20px 0;font-size:22px;font-weight:600}small{display:block;margin:12px 0}strong{display:block}
+</style>
+<a href="https://github.com/aiman-alfahad/face-recognition-desktop">Python source ↗</a>
+<h1>Face Recognition Desktop</h1>
+<p>Compare two cropped face images with local binary patterns. Use images you have permission to process. Images stay in this tab. The desktop app handles webcam enrollment and recognition.</p>
+<main>
+<section><label for="a">Reference image · الصورة الأولى</label><canvas width="128" height="128" aria-label="Reference preview"></canvas><input id="a" type="file" accept="image/*"></section>
+<section><label for="b">Second image · الصورة الثانية</label><canvas width="128" height="128" aria-label="Second preview"></canvas><input id="b" type="file" accept="image/*"></section>
+</main>
+<output aria-live="polite">Choose two images or try the texture example.</output>
+<button id="example">Try a texture example</button> <button id="clear">Reset</button>
+<small>Lower distance means more similar local texture. This browser illustration uses a simplified LBPH descriptor and does not verify identity.</small>
+<script>
+const panels=[...document.querySelectorAll('section')];
+const output=document.querySelector('output');
+const descriptors=[null,null];
+const versions=[0,0];
+function describe(ctx){
+  const rgba=ctx.getImageData(0,0,128,128).data;
+  const gray=Array.from({length:16384},(_,i)=>0.299*rgba[i*4]+0.587*rgba[i*4+1]+0.114*rgba[i*4+2]);
+  const hist=new Float64Array(64*256);
+  const offsets=[-129,-128,-127,1,129,128,127,-1];
+  for(let y=1;y<127;y++)for(let x=1;x<127;x++){
+    const p=y*128+x;
+    let code=0;
+    for(const offset of offsets)code=(code<<1)|Number(gray[p+offset]>=gray[p]);
+    const cell=(y>>4)*8+(x>>4);
+    hist[cell*256+code]++;
+  }
+  return hist;
+}
+function update(){
+  const [a,b]=descriptors;
+  if(!a||!b){output.textContent='Choose both images to compare.';return;}
+  let distance=0;
+  for(let i=0;i<a.length;i++)if(a[i]+b[i])distance+=(a[i]-b[i])**2/(a[i]+b[i]);
+  output.textContent='Texture distance · مسافة التشابه: '+(distance/(2*126*126)).toFixed(4);
+}
+function reset(){
+  panels.forEach((panel,i)=>{
+    versions[i]++;descriptors[i]=null;
+    panel.querySelector('input').value='';
+    panel.querySelector('canvas').getContext('2d').clearRect(0,0,128,128);
+  });
+  update();
+}
+panels.forEach((panel,i)=>{
+  const input=panel.querySelector('input');
+  const ctx=panel.querySelector('canvas').getContext('2d');
+  input.onchange=async()=>{
+    if(!input.files.length)return;
+    const id=++versions[i];descriptors[i]=null;ctx.clearRect(0,0,128,128);
+    output.textContent='Reading image…';
+    try{
+      const image=await createImageBitmap(input.files[0]);
+      if(id===versions[i]){
+        const side=Math.min(image.width,image.height);
+        ctx.drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,128,128);
+        descriptors[i]=describe(ctx);update();
+      }
+      image.close();
+    }catch{if(id===versions[i])output.textContent='Cannot read image. Choose a JPEG or PNG.';}
+  };
+});
+document.querySelector('#clear').onclick=reset;
+document.querySelector('#example').onclick=()=>{
+  reset();
+  panels.forEach((panel,i)=>{
+    const ctx=panel.querySelector('canvas').getContext('2d');
+    for(let n=0;n<128;n+=8){
+      ctx.fillStyle=n%16?'#1f705a':'#dcece6';
+      if(i)ctx.fillRect(0,n,128,8);else ctx.fillRect(n,0,8,128);
+    }
+    descriptors[i]=describe(ctx);
+  });
+  update();
+};
+</script>
+</html>
